@@ -1,5 +1,37 @@
 # go-sunspec Releases
 
+## v0.20.0
+
+**Date:** 2026-12-12
+**Previous release:** v0.19.0
+
+Built on go-modbus v1.35.0 (was v1.34.1). go-sunspec's code is unchanged and its tests pass with the race detector. The exported API is unchanged. `Serve` passes the caller's `ServerConfig` to go-modbus as it is, so the server framings go-modbus v1.35.0 adds, and its changes to the `rtu://` server, reach the servers `Serve` builds: this is a minor, see Breaking, and go-modbus RELEASE.md v1.35.0 with its [upgrading notes](https://github.com/otfabric/go-modbus/blob/main/docs/upgrading.md). The go-modbus client is unchanged in that release.
+
+### Breaking
+
+- **The `rtu://` server that `Serve` builds** (go-modbus v1.35.0, relative to v1.34.x):
+  - **2 stop bits without parity.** Before: with `StopBits` 0 the port kept its default, 1 (8N1). Now: 8N2 without parity, 8x1 with it, as MODBUS over Serial Line V1.02 section 2.5.1 requires. Restore: `StopBits: 1`.
+  - **`PDUTap` is called** for each request (a broadcast with a nil `Response`). Restore: a tap skips the exchanges whose `ClientAddr` is the device path.
+  - **A `ConnectionID` per `Start`** instead of 0.
+  - **Reserved and vendor Diagnostics (FC08) sub-functions end at the line's silence**, so a request longer than 8 bytes is read whole instead of being dropped.
+  - **`ProtocolViolation.Closed` is false**, as a serial line closes nothing.
+  - Who notices: an application that serves SunSpec over `rtu://` through `Serve`, in particular one on an 8N1 line without parity that relied on the port's default stop bits.
+
+### Added
+
+- **`Serve` accepts the server framings of go-modbus v1.35.0:** `ascii://` (one slave on a serial line), `udp://`, `rtuovertcp://`, `rtuoverudp://` and `asciiovertcp://`. Up to v0.19.0 `Serve` returned go-modbus's configuration error for each (unsupported scheme). go-modbus checks `ServerConfig.UnitIDs` per scheme: required on `ascii://`, refused on `tcp://`, `tcp+tls://` and `udp://`. On the serial framings set it to the device's unit ID, or set `ServerOptions.SilentToOtherUnits`, so that requests for other units are not answered. A `udp://` or `rtuoverudp://` server does not authenticate the source of a datagram (go-modbus SECURITY.md). The `Serve` doc, API.md and the README list the schemes; SECURITY.md says that a datagram's source address can be forged.
+
+### Changed
+
+- go-modbus v1.34.1 → v1.35.0 in go.mod. The README states the requirement.
+
+### Tests
+
+- `TestServerServeNetworkFramings`: a go-modbus client discovers the device over `udp://`, `rtuoverudp://`, `rtuovertcp://` and `asciiovertcp://` on loopback, the RTU and ASCII framings with `UnitIDs`. At go-modbus v1.34.1 it fails: `Serve` returned a `ConfigurationError` for `URL`.
+- `TestServerServeUnitIDsChecked`: `Serve` returns go-modbus's `ConfigurationError` for `UnitIDs` on `ascii://` without them and on `udp://` with them.
+
+---
+
 ## v0.19.0
 
 **Date:** 2026-12-12
