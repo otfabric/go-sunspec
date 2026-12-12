@@ -1,5 +1,34 @@
 # go-sunspec Releases
 
+## v0.19.0
+
+**Date:** 2026-12-12
+**Previous release:** v0.18.1
+
+Built on go-modbus v1.34.1 (was v1.33.0; v1.34.1 changes only the modbus-cli binaries). go-sunspec's code is unchanged and its tests pass with the race detector. The exported API is unchanged. go-sunspec now requires go-modbus v1.34.1, so the behaviour changes of v1.34.0 reach the servers that `Serve` builds from the caller's `ServerConfig`, and the clients that go-sunspec's users build: this is a minor, see Breaking, and go-modbus RELEASE.md v1.34.0 with its [upgrading notes](https://github.com/otfabric/go-modbus/blob/main/docs/upgrading.md).
+
+### Breaking
+
+- **The accept loop of the servers `Serve` builds.**
+  - Before: one goroutine wrote the warning of a refused connection or a failed `Accept` to the `ServerConfig.Logger` and then made its report to the `ServerConfig.Metrics`, and 64 events shared one queue.
+  - Now: the reports and the warnings are delivered by two goroutines of go-modbus, in no fixed order between them, each with 64 places. The line that counted the dropped events is replaced by one line for dropped log entries and one for dropped reports.
+  - Who notices: a caller of `Serve` whose `Logger` and `Metrics` join a refusal's warning to its report by their order, or whose alerting matches the old line. `Serve` itself sets neither.
+- **Clients.** A `modbus.Client` that reads or writes through go-sunspec belongs to the application, and so does its configuration. With go-modbus v1.34.0 the goroutine that delivers `ClientConnectionMetrics` events no longer logs, and a request's `TLSHandshakeMetrics` and `ResponseAnomalyMetrics` reports have 64 places of their own; their losses are counted in `ClientInfo.SecurityEventsDropped`. Who notices: nobody whose `Logger` returns at once.
+
+### Added
+
+- **`Serve` serves an `rtu://` URL.** go-modbus v1.34.0 serves one slave on a serial line (`rtu:///dev/ttyUSB0`, with the line settings of the `ServerConfig`), and `Serve` passes the URL through. Up to v0.18.1 `Serve` returned go-modbus's configuration error for it (unsupported scheme). On a line shared with other devices, set `ServerOptions.SilentToOtherUnits`, so that requests for other unit IDs are not answered. The `Serve` doc, API.md and the README say so.
+
+### Changed
+
+- go-modbus v1.33.0 → v1.34.1 in go.mod. The README states the requirement.
+
+### Tests
+
+- `TestServerServeRTUURLOpensTheSerialPort`: `Serve` with an `rtu://` URL of a port that does not exist fails opening the port, not with a `ConfigurationError`. At go-modbus v1.33.0 it fails: `Serve` returned a `ConfigurationError` for `URL`.
+
+---
+
 ## v0.18.1
 
 **Date:** 2026-12-12

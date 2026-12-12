@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -661,6 +662,24 @@ func TestServerServeRefusesTLSHandshakeTimeoutAboveTheCap(t *testing.T) {
 	var ce *modbus.ConfigurationError
 	if !errors.As(err, &ce) || ce.Field != "TLSHandshakeTimeout" {
 		t.Errorf("Serve with TLSHandshakeTimeout above MaxTimeout: %v, want a ConfigurationError for TLSHandshakeTimeout", err)
+	}
+}
+
+// Serve passes an rtu:// URL to go-modbus, which serves one slave on a
+// serial line since v1.34.0: the URL is accepted and Serve fails only
+// opening the port, which does not exist. Up to go-modbus v1.33.x it was a
+// ConfigurationError for URL (unsupported scheme).
+func TestServerServeRTUURLOpensTheSerialPort(t *testing.T) {
+	t.Cleanup(leakCheck(t))
+	srv := ctlServer(t, nil)
+	port := filepath.Join(t.TempDir(), "no-such-tty")
+	err := srv.Serve(context.Background(), &modbus.ServerConfig{URL: "rtu://" + filepath.ToSlash(port), Logger: modbus.NopLogger()})
+	if err == nil {
+		t.Fatal("Serve on a serial port that does not exist must fail")
+	}
+	var ce *modbus.ConfigurationError
+	if errors.As(err, &ce) {
+		t.Errorf("Serve with an rtu:// URL: %v, want the error of opening the port, not a ConfigurationError", err)
 	}
 }
 
