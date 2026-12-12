@@ -669,7 +669,9 @@ behave the same; `SetRegisters` calls no function.
 
 The `Server` does not listen. Pass it to `modbus.NewServer`, which owns the
 listener, connections, idle timeout, client limit, TLS, logging and metrics.
-go-modbus serves `tcp://` and `tcp+tls://`. `Server.Serve(ctx, conf)` is a
+go-modbus serves `tcp://`, `tcp+tls://` and, since go-modbus v1.34.0, `rtu://`
+(one slave on a serial line; on a shared line set `SilentToOtherUnits`).
+`Server.Serve(ctx, conf)` is a
 convenience that starts such a server, waits for `ctx` and shuts it down
 (allowing connections five seconds to end). When a request is still being
 served after those five seconds (an `OnWrite` that does not return, say),

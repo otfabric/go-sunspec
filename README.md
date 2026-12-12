@@ -416,7 +416,7 @@ defer ms.Stop()
 err = srv.SetPoint(1, "W", 4350) // model at index 1 of the chain
 ```
 
-`srv.Serve(ctx, &modbus.ServerConfig{...})` does the `NewServer` / `Start` / wait / `Shutdown` sequence in one call when you do not need the Modbus server yourself. The go-modbus server listens on `tcp://` or, with a server certificate and client CAs in the `ServerConfig`, `tcp+tls://` (Modbus/TCP Security).
+`srv.Serve(ctx, &modbus.ServerConfig{...})` does the `NewServer` / `Start` / wait / `Shutdown` sequence in one call when you do not need the Modbus server yourself. The go-modbus server listens on `tcp://` or, with a server certificate and client CAs in the `ServerConfig`, `tcp+tls://` (Modbus/TCP Security); since go-modbus v1.34.0 it also serves one slave on a serial line (`rtu:///dev/ttyUSB0`, with the line settings of the `ServerConfig`; on a shared line set `ServerOptions.SilentToOtherUnits`).
 
 - **Values** — A point takes its engineering value; the encoder divides by 10^scale factor and rounds to the nearest integer, halves away from zero. The scale factor is the value you give for the `sunssf` point. A point you do not set is served as "not implemented". A value that does not fit its type after scaling is an error (`ErrValueOutOfRange`), never wrapped or clamped.
 - **Groups** — `Values.Add("module", ...)` adds an instance of a repeating group; count points such as `NPt` are filled in from the number of instances. Nested groups nest.
@@ -606,7 +606,7 @@ not been verified, is in [LIMITATIONS.md](LIMITATIONS.md).
 ## Requirements
 
 - Go 1.26+
-- [otfabric/go-modbus](https://github.com/otfabric/go-modbus) v1.33.0+
+- [otfabric/go-modbus](https://github.com/otfabric/go-modbus) v1.34.1+
 
 The tests of package `devicefile` validate files against its JSON Schema with [santhosh-tekuri/jsonschema](https://github.com/santhosh-tekuri/jsonschema) v6. It is a test dependency only: programs that import go-sunspec do not build it.
 

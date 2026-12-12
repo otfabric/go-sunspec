@@ -921,8 +921,11 @@ var serveShutdownTimeout = 5 * time.Second
 //
 // and the one place where this package opens a listener; use those calls
 // directly to control the lifecycle yourself. conf.URL selects the transport
-// (go-modbus serves "tcp://host:port" and "tcp+tls://host:port"); conf also
-// carries the idle timeout, client limit, TLS material, logger and metrics.
+// (go-modbus serves "tcp://host:port", "tcp+tls://host:port" and, since
+// go-modbus v1.34.0, "rtu:///dev/ttyUSB0", one slave on a serial line, with
+// the line settings of conf; on a shared line set
+// ServerOptions.SilentToOtherUnits); conf also carries the idle timeout,
+// client limit, TLS material, logger and metrics.
 //
 // Serve returns the go-modbus error when conf is invalid or the address
 // cannot be listened on, and the shutdown error when connections do not end
