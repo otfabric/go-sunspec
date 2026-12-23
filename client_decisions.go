@@ -51,7 +51,8 @@ type WriteOptions struct {
 	// and every other WriteNotSent. Each lane calls OnEvent one call at a
 	// time, in the order its events were queued; the calls of the two lanes
 	// may overlap, and there is no order between them, so an OnEvent that
-	// keeps state of its own protects it. A lane's goroutine exists only
+	// keeps state of its own protects it, with a lock it does not hold while
+	// it blocks, which would join the lanes again. A lane's goroutine exists only
 	// while events are queued. An event that finds its queue full is dropped
 	// and counted (EventStats, SecurityDropped for the security lane), and
 	// the next event OnEvent receives on that lane is then a

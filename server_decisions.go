@@ -71,7 +71,10 @@ const (
 	// ServerEventsDropped reports no request: a queue of OnEvent was full,
 	// and Dropped says how many events of each kind it dropped. It is
 	// delivered in their place on their lane, after the events queued before
-	// them and before the first one queued after them. Since v0.16.0.
+	// them and before the first one queued after them. Its ReadRefused and
+	// WriteRefused do not say which lane lost them, refusals for another
+	// unit ID being ordinary: EventStats.SecurityDropped does. Since
+	// v0.16.0.
 	ServerEventsDropped
 )
 
@@ -119,7 +122,9 @@ const (
 	RefusedByDecision
 	// RefusedDecisionFailed: OnWrite or OnRead did not return: it panicked
 	// or called runtime.Goexit. go-modbus answers a panic with exception 4
-	// and closes the connection after a Goexit. Err is nil.
+	// and a Goexit not at all: it closes the connection, or, on a datagram
+	// server or a serial line, nothing, and serves the next request. Err is
+	// nil.
 	RefusedDecisionFailed
 	// RefusedDecisionEnded: OnWrite or OnRead allowed, but after an event
 	// that ends a decision: the server stopped or the application closed the
@@ -299,8 +304,8 @@ func (s *Server) EventStats() EventStats {
 // answered with: the decision's error; modbus.ErrServerDeviceFailure for a
 // decision that allowed after an event that ends it (see decisionEnded). A
 // decision that panics or calls runtime.Goexit is reported as failed and not
-// recovered: go-modbus answers the panic with exception 4 and closes the
-// connection after the Goexit, and nothing of the request takes effect. A
+// recovered: go-modbus answers the panic with exception 4 and does not
+// answer after the Goexit (see RefusedDecisionFailed), and nothing of the request takes effect. A
 // decision is counted in PendingDecisions while fn runs; with
 // MaxPendingDecisions running, fn is not called and the request is refused
 // with modbus.ErrServerDeviceBusy.

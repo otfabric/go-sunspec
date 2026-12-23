@@ -119,10 +119,11 @@ type ServerOptions struct {
 	//
 	// When the Server runs behind a go-modbus server (Serve, modbus.NewServer),
 	// a panic in OnWrite is recovered by go-modbus, which logs it with its
-	// stack and answers the client with exception 4; an OnWrite that calls
-	// runtime.Goexit ends the connection's goroutine, and go-modbus (since
-	// v1.24.0) closes the connection and frees its slot. In both cases the
-	// write does not take effect and the Server stays usable. A caller of
+	// stack and answers the client with exception 4. An OnWrite that calls
+	// runtime.Goexit leaves the request unanswered: with connections,
+	// go-modbus (since v1.24.0) closes the connection and frees its slot; on
+	// a datagram server or a serial line nothing is closed, and the next
+	// request is served. In all cases the write does not take effect and the Server stays usable. A caller of
 	// HandleHoldingRegisters gets the panic.
 	//
 	// Before v0.11.0 OnWrite ran with the Server locked, one call at a time,
@@ -156,15 +157,17 @@ type ServerOptions struct {
 	//
 	// Events are delivered on two lanes, each with a queue of
 	// EventQueueLength events and a goroutine of its own (since v0.21.0;
-	// before, all shared one). The security lane carries the refusals, all
-	// but RefusedUnit. The ordinary lane carries ServerWriteApplied and
+	// before, all shared one). Refusals are security events, and allowed
+	// decisions are ordinary: the security lane carries every refusal but
+	// RefusedUnit. The ordinary lane carries ServerWriteApplied and
 	// RefusedUnit, requests for another device. So neither stored writes nor
 	// the polling of other units can take the place of a refusal, and an
 	// OnEvent that blocks on one does not hold a refusal up. Each lane calls
 	// OnEvent one call at a time, in the order its events were queued; the
 	// calls of the two lanes may overlap, and there is no order between
-	// them, so an OnEvent that keeps state of its own protects it.
-	// ConnectionID and RequestSeq tell which request came first. A lane's
+	// them, so an OnEvent that keeps state of its own protects it. A
+	// lock or channel that OnEvent holds while it blocks joins the lanes
+	// again: hold it for the change of that state only. ConnectionID and RequestSeq tell which request came first. A lane's
 	// goroutine exists only while events are queued, so an idle Server holds
 	// none.
 	//
@@ -200,9 +203,18 @@ type ServerOptions struct {
 	// (exception 6) and RefusedBusy. Zero or negative selects
 	// DefaultMaxPendingDecisions, 10 (since v0.21.0; before, it set no
 	// bound). There is no unlimited value. A go-modbus server with a larger
-	// MaxClients, or several that share the Server, may need more: the sum
-	// of their MaxClients never refuses a decision while no abandoned one
-	// runs. Server.PendingDecisions reports the count. Since v0.15.0.
+	// MaxClients, or several that share the Server, may need more: with
+	// the sum of their MaxClients no decision is refused while no abandoned
+	// one runs. That does not hold on datagram servers, which have no
+	// MaxClients.
+	//
+	// Reads and writes share the bound, and no client has a share of it: one
+	// peer can use all of it, with 10 datagrams from one socket or with as
+	// many TCP connections, and other clients' decisions are then refused
+	// until its own return. modbus.ServerConfig.MaxClientsPerHost, unset by
+	// default, limits one source on transports with connections; datagram
+	// servers have no such limit. Server.PendingDecisions reports the count.
+	// Since v0.15.0.
 	MaxPendingDecisions int
 	// EventQueueLength is the number of events each of OnEvent's two queues
 	// holds. Zero or negative selects DefaultEventQueueLength. There is no
@@ -212,10 +224,12 @@ type ServerOptions struct {
 
 // DefaultMaxPendingDecisions is the number of OnWrite and OnRead calls a
 // Server lets run at once when ServerOptions.MaxPendingDecisions is zero or
-// negative: go-modbus's default MaxClients, so that a server with that
-// default is never refused a decision while no abandoned one runs, and below
-// the 16 requests a go-modbus datagram server serves at once, so that
-// decisions cannot hold all of them. Since v0.21.0.
+// negative. It is go-modbus's default MaxClients: on a transport with
+// connections, each of which has one request decided at a time, one server
+// with that default is never refused a decision while no abandoned one runs.
+// It is below the 16 requests a go-modbus datagram server serves at once, so
+// that decisions cannot hold all of them; there an 11th decision at the same
+// time is refused, whichever clients the others are for. Since v0.21.0.
 const DefaultMaxPendingDecisions = 10
 
 // ServerWrite describes a client write to a served device, as passed to

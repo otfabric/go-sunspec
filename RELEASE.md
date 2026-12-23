@@ -21,8 +21,9 @@ Behaviour changes in a minor, as remediation of resource-bounding defects (otfab
 - **`MaxPendingDecisions` zero or negative is 10, not unlimited** (`DefaultMaxPendingDecisions`; also in `devicefile.ServerOptions`).
   - Before: no bound. Each `Serve` builds a go-modbus server with a `MaxClients` budget of its own, so an `OnWrite` that ignores its context left more calls behind with each `Serve`: with `MaxClients: 1`, three calls after three `Serve`. On `udp://`, 16 such calls held every goroutine of the server.
   - Now: with 10 `OnWrite` and `OnRead` calls running, a request that needs a decision is refused at once with exception 6 (`modbus.ErrServerDeviceBusy`, `RefusedBusy`).
-  - Why 10: it is go-modbus's default `MaxClients`, and a connection has one request decided at a time, so a server with that default is never refused a decision while no abandoned one runs. It is below the 16 requests a go-modbus datagram server serves at once, so decisions cannot hold all of them.
-  - Who notices: an application whose decisions take long and that sets `MaxClients` above 10, runs several go-modbus servers on one `Server`, or serves datagrams to more than 10 clients at once; and one with 10 decisions that never return, which gets exception 6 where it accepted more.
+  - Why 10: it is go-modbus's default `MaxClients`, and a connection has one request decided at a time, so on a transport with connections one server with that default is never refused a decision while no abandoned one runs. It is below the 16 requests a go-modbus datagram server serves at once, so decisions cannot hold all of them; an 11th decision at the same time is refused there, whichever clients the others are for.
+  - One budget for reads, writes and all clients: one peer can use all of it. `MaxClientsPerHost` limits one source on transports with connections (LIMITATIONS.md).
+  - Who notices: an application whose decisions take long and that sets `MaxClients` above 10, runs several go-modbus servers on one `Server`, or serves datagrams and has more than 10 decisions running at once, from any number of clients; and one with 10 decisions that never return, which gets exception 6 where it accepted more.
 - **Migration.**
 
   ```go
@@ -30,16 +31,20 @@ Behaviour changes in a minor, as remediation of resource-bounding defects (otfab
   var refused, stored int
   opts := &sunspec.ServerOptions{OnEvent: func(e sunspec.ServerEvent) {
       if e.Kind == sunspec.ServerWriteApplied { stored++ } else { refused++ }
+      forward(e) // may block
   }}
 
-  // Now: protect what both lanes use. ConnectionID and RequestSeq order the
-  // events of a connection.
+  // Now: protect what both lanes use, for the update only. A lock held
+  // while OnEvent blocks joins the lanes again: a stored write that waits
+  // in forward would hold up every refusal. ConnectionID and RequestSeq
+  // order the events of a connection.
   var mu sync.Mutex
   opts := &sunspec.ServerOptions{
       OnEvent: func(e sunspec.ServerEvent) {
           mu.Lock()
-          defer mu.Unlock()
-          // ...
+          if e.Kind == sunspec.ServerWriteApplied { stored++ } else { refused++ }
+          mu.Unlock()
+          forward(e) // may block; called by both lanes, so safe for concurrent use
       },
       // A go-modbus server with MaxClients 64 whose decisions can take long:
       MaxPendingDecisions: 64,
@@ -61,7 +66,7 @@ Behaviour changes in a minor, as remediation of resource-bounding defects (otfab
 
 ### Documentation
 
-- **`OnWrite` and `OnRead` on transports without connections.** Their contract (doc comments, API.md, SECURITY.md) said that the requests of other connections are served while a decision runs. That holds for `tcp`, `tcp+tls`, `rtuovertcp` and `asciiovertcp`. Since go-modbus v1.35.0 `Serve` also accepts `udp` and `rtuoverudp`, whose 16 goroutines serve every client, and since v1.34.0 serial lines, which have one. The contract now says what a decision holds on each.
+- **`OnWrite` and `OnRead` on transports without connections.** Their contract (doc comments, API.md, SECURITY.md) said that the requests of other connections are served while a decision runs. That holds for `tcp`, `tcp+tls`, `rtuovertcp` and `asciiovertcp`. Since go-modbus v1.35.0 `Serve` also accepts `udp` and `rtuoverudp`, whose 16 goroutines serve every client, and since v1.34.0 serial lines, which have one. The contract now says what a decision holds on each, and that a `runtime.Goexit` in it closes nothing on datagram and serial servers: the request stays unanswered and the next is served.
 - **OBSERVABILITY.md, Security-event capacity:** admission, saturation, delivery and shutdown of both lanes.
 - **LIMITATIONS.md, Inherited from go-modbus:** the go-modbus findings MB-3, MB-4 and MB-7 are closed; what remains is listed. TESTING.md no longer says that row C11 is not met, and INTEROPERABILITY.md names the go-modbus version in go.mod.
 
