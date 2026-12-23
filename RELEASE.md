@@ -1,5 +1,79 @@
 # go-sunspec Releases
 
+## v0.21.0
+
+**Date:** 2026-12-23
+**Previous release:** v0.20.0
+
+The repository follows otfabric/engineering policy 1.11 (was 1.7). `OnEvent` delivers refusals and ordinary events from a queue and a goroutine each, so that ordinary traffic can no longer take the place of a refusal or hold it up, and the `OnWrite` and `OnRead` calls that have not returned are bounded by default. Nothing changes on the wire, except that a request beyond that bound is answered with exception 6. Exported API: additions only.
+
+### Breaking
+
+Behaviour changes in a minor, as remediation of resource-bounding defects (otfabric/engineering ADR-0021, ADR-0022). No option restores the old behaviour: a shared queue would let ordinary traffic drop reports of refusals again, and an unlimited value would bring back the unbounded growth.
+
+- **`ServerOptions.OnEvent` and `WriteOptions.OnEvent` are called from two goroutines.**
+  - Before: one queue of `EventQueueLength` events and one goroutine carried everything. With `OnEvent` slow or blocked, 257 stored writes, or 193 requests for other unit IDs on a shared line, were enough to drop the report of a write `OnWrite` refused.
+  - Now: two lanes, each with a queue of `EventQueueLength` events and a goroutine of its own. The security lane carries the refusals, all but `RefusedUnit`; on a client `WriteFailed`, and `WriteNotSent` for `ErrWriteRefused`, `ErrPointNotWritable`, `ErrModelChanged` and `modbus.ErrFunctionCodeNotAllowed`. The ordinary lane carries `ServerWriteApplied` and `RefusedUnit`; on a client `WriteAcknowledged` and every other `WriteNotSent`.
+  - **Overlap and order.** Each lane still makes one call at a time, in order. A call of one lane may overlap one of the other, and a refusal may be reported before a stored write that preceded it.
+  - **Gap events.** `ServerEventsDropped` and `WriteEventsDropped` tell the drops of the lane they are delivered on, so there can be two.
+  - **The reserve.** A quarter of the ordinary queue stays reserved for `ServerWriteApplied`, against requests for other units; refusals are no longer in that queue. The two queues of a `Server` or `WriteOptions` take twice the memory of the one (92 KiB at the default length).
+  - Who notices: an `OnEvent` that keeps state without a lock, or that relies on the order of refusals and stored writes; a test that checks that order.
+- **`MaxPendingDecisions` zero or negative is 10, not unlimited** (`DefaultMaxPendingDecisions`; also in `devicefile.ServerOptions`).
+  - Before: no bound. Each `Serve` builds a go-modbus server with a `MaxClients` budget of its own, so an `OnWrite` that ignores its context left more calls behind with each `Serve`: with `MaxClients: 1`, three calls after three `Serve`. On `udp://`, 16 such calls held every goroutine of the server.
+  - Now: with 10 `OnWrite` and `OnRead` calls running, a request that needs a decision is refused at once with exception 6 (`modbus.ErrServerDeviceBusy`, `RefusedBusy`).
+  - Why 10: it is go-modbus's default `MaxClients`, and a connection has one request decided at a time, so a server with that default is never refused a decision while no abandoned one runs. It is below the 16 requests a go-modbus datagram server serves at once, so decisions cannot hold all of them.
+  - Who notices: an application whose decisions take long and that sets `MaxClients` above 10, runs several go-modbus servers on one `Server`, or serves datagrams to more than 10 clients at once; and one with 10 decisions that never return, which gets exception 6 where it accepted more.
+- **Migration.**
+
+  ```go
+  // Before: safe, because OnEvent was called one event at a time.
+  var refused, stored int
+  opts := &sunspec.ServerOptions{OnEvent: func(e sunspec.ServerEvent) {
+      if e.Kind == sunspec.ServerWriteApplied { stored++ } else { refused++ }
+  }}
+
+  // Now: protect what both lanes use. ConnectionID and RequestSeq order the
+  // events of a connection.
+  var mu sync.Mutex
+  opts := &sunspec.ServerOptions{
+      OnEvent: func(e sunspec.ServerEvent) {
+          mu.Lock()
+          defer mu.Unlock()
+          // ...
+      },
+      // A go-modbus server with MaxClients 64 whose decisions can take long:
+      MaxPendingDecisions: 64,
+  }
+  // Refusals lost, apart from everything lost:
+  st := srv.EventStats() // st.SecurityDropped, st.Dropped
+  ```
+
+- **Consumers.** sunspecctl, sunspec-explorer and sunspec-interop were searched in their local checkouts on 2026-12-23. None sets `OnEvent` or `MaxPendingDecisions` or uses `Device.WriteOptions`. sunspecctl's `serve` sets an `OnWrite` that returns at once and lets one write in at a time. None needs a change.
+
+### Added
+
+- `EventStats.SecurityDropped`: the events the security lane dropped, which are in `Dropped` too. `EventStats.SecurityDelivering`: a call of the security lane is running.
+- `DefaultMaxPendingDecisions` (10).
+
+### Changed
+
+- The policy pin is 1.11: `.otfabric/policy.yaml`, AGENTS.md, and the docs check of `docs.yml` at engineering v1.11.2.
+
+### Documentation
+
+- **`OnWrite` and `OnRead` on transports without connections.** Their contract (doc comments, API.md, SECURITY.md) said that the requests of other connections are served while a decision runs. That holds for `tcp`, `tcp+tls`, `rtuovertcp` and `asciiovertcp`. Since go-modbus v1.35.0 `Serve` also accepts `udp` and `rtuoverudp`, whose 16 goroutines serve every client, and since v1.34.0 serial lines, which have one. The contract now says what a decision holds on each.
+- **OBSERVABILITY.md, Security-event capacity:** admission, saturation, delivery and shutdown of both lanes.
+- **LIMITATIONS.md, Inherited from go-modbus:** the go-modbus findings MB-3, MB-4 and MB-7 are closed; what remains is listed. TESTING.md no longer says that row C11 is not met, and INTEROPERABILITY.md names the go-modbus version in go.mod.
+
+### Tests
+
+- New, each failing with the behaviour of v0.20.0: `TestServerRefusalPastOrdinaryFlood`, `TestWritePointRefusalPastAcknowledgedFlood`, `TestC11DefaultBoundAcrossServes`, `TestC01DatagramDecisionsLeaveRoom`.
+- New: `TestServerOtherUnitsLeaveTheReserve`, `TestWriteEventSecurityRelevant`, `TestC11AbandonedDecisionLeavesOnlyItsGoroutine`.
+- Rewritten, because they asserted the shared queue: `TestServerEventFlood` (refusals and stored writes in one queue, with the reserve against refusals) and `TestC01ServerObserverBlocks` (the order and the drops of both kinds behind one blocked call). Both now fail with the shared queue.
+- Changed to wait for an event before the next request, because the lanes keep no order between them; what they assert is unchanged: `TestServerEvents`, `TestServerEventsOfTheServerAlone`, `TestServerFactKeys`, `TestWritePointEvents`.
+
+---
+
 ## v0.20.0
 
 **Date:** 2026-12-12

@@ -68,14 +68,14 @@ const (
 	// ServerReadRefused: a client read was refused; no register was
 	// returned. Refusal says by what.
 	ServerReadRefused
-	// ServerEventsDropped reports no request: OnEvent's queue was full, and
-	// Dropped says how many events of each kind were dropped. It is
-	// delivered in their place, after the events queued before them and
-	// before the first one queued after them. Since v0.16.0.
+	// ServerEventsDropped reports no request: a queue of OnEvent was full,
+	// and Dropped says how many events of each kind it dropped. It is
+	// delivered in their place on their lane, after the events queued before
+	// them and before the first one queued after them. Since v0.16.0.
 	ServerEventsDropped
 )
 
-// ServerDrops counts the events of each kind a Server's OnEvent queue
+// ServerDrops counts the events of each kind a queue of a Server's OnEvent
 // dropped, in a ServerEventsDropped event. Since v0.16.0.
 type ServerDrops struct {
 	WriteApplied uint64
@@ -260,8 +260,14 @@ func (s *Server) refuse(a *access, why ServerRefusal, err error, points []Decode
 	return err
 }
 
-// emit queues an event for OnEvent; see eventLane. Nothing OnEvent does
+// emit queues an event for OnEvent; see eventLanes. Nothing OnEvent does
 // changes what the Server does or delays it.
+//
+// Refusals go to the security lane. A stored write is the effect of a
+// request, not a decision, and a request for another unit ID is another
+// device's traffic (every frame another slave is polled with, on a shared
+// line): both are ordinary. A quarter of the ordinary queue is kept for
+// stored writes, which requests for other units cannot take.
 func (s *Server) emit(a *access, kind ServerEventKind, why ServerRefusal, err error, points []DecodedPoint) {
 	ev := ServerEvent{
 		Kind: kind, Refusal: why, Err: err,
@@ -274,16 +280,17 @@ func (s *Server) emit(a *access, kind ServerEventKind, why ServerRefusal, err er
 		ev.Models = s.modelsIn(a.lo, a.hi)
 	}
 	write := kind == ServerWriteApplied
-	s.events.enqueue(s.onEvent, ev, int(kind)-1, write, write)
+	lane := s.events.security
+	if write || why == RefusedUnit {
+		lane = s.events.ordinary
+	}
+	lane.enqueue(s.onEvent, ev, int(kind)-1, write, write)
 }
 
 // EventStats returns the counts of the delivery of ServerOptions.OnEvent:
 // the events delivered and dropped, the calls that failed, and what is
 // queued. All zero when OnEvent is nil. Since v0.16.0.
 func (s *Server) EventStats() EventStats {
-	if s.events == nil {
-		return EventStats{}
-	}
 	return s.events.snapshot()
 }
 
@@ -326,7 +333,7 @@ func (s *Server) decide(ctx context.Context, a *access, points []DecodedPoint, f
 func (s *Server) admitDecision() bool {
 	for {
 		n := s.pending.Load()
-		if s.maxPending > 0 && n >= s.maxPending {
+		if n >= s.maxPending {
 			return false
 		}
 		if s.pending.CompareAndSwap(n, n+1) {
