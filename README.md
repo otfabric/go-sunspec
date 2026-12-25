@@ -9,6 +9,8 @@
 
 **go-sunspec is a Go library for reading, writing and serving SunSpec devices over Modbus.** It discovers the SunSpec models a solar inverter, energy meter, battery or other DER device exposes, reads them over Modbus TCP, RTU or ASCII, decodes every point into typed, scaled values with units, and writes control points by name — using the official [SunSpec Alliance](https://sunspec.org/) model definitions compiled into your program. The same definitions work the other way: build a device from models and point values and [serve it](#serving-a-device) over Modbus TCP or Modbus TCP with TLS, as a simulator or as the SunSpec interface of your own equipment.
 
+New to SunSpec? Start with [PROTOCOL.md](PROTOCOL.md).
+
 Use it to build solar monitoring, energy-management (EMS), data-logging, DER-integration and device-simulation software in Go, or use [`sunspecctl`](https://github.com/otfabric/sunspecctl), the command-line tool built on it, to inspect or simulate a device from the terminal. It is pure Go with no CGO, built on [otfabric/go-modbus](https://github.com/otfabric/go-modbus).
 
 **Quick links:** [Quick start](#quick-start) · [Install](#install) · [Supported models](#supported-sunspec-models) · [Library API](#api) · [Serving a device](#serving-a-device) · [`sunspecctl` CLI](#command-line-tool) · [FAQ](#faq) · [API reference](API.md)
