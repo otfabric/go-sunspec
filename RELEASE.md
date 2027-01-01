@@ -1,5 +1,18 @@
 # go-sunspec Releases
 
+## v0.21.1
+
+**Date:** 2027-01-01
+**Previous release:** v0.21.0
+
+Patch release: a dependency move only. The API is unchanged. Nothing changes on the wire.
+
+### Changed
+
+- Built on go-modbus v1.35.2 (was v1.35.0) (go-modbus RELEASE.md, v1.35.1..v1.35.2). v1.35.2 fixes one case of `Client.Close`: a request whose response had arrived while `Close` was waiting for it could fail with `modbus.ErrClientNotOpen`; it now returns its response. It also stops formatting debug log entries that nobody receives. This reaches an application that closes its `modbus.Client` while a read or write of go-sunspec is running.
+
+---
+
 ## v0.21.0
 
 **Date:** 2026-12-23
