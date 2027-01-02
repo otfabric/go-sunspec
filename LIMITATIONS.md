@@ -47,7 +47,7 @@ What go-sunspec does not do, and what has not been verified. For the API contrac
 
 ## Inherited from go-modbus
 
-go-sunspec runs on go-modbus v1.35.2, which follows otfabric/engineering policy 1.12. The findings listed here up to v0.20.0 (MB-3, MB-4 and MB-7) are closed since go-modbus v1.29.0. What remains is by design:
+go-sunspec runs on go-modbus v1.35.4, which follows otfabric/engineering policy 1.12. The findings listed here up to v0.20.0 (MB-3, MB-4 and MB-7) are closed since go-modbus v1.29.0. What remains is by design:
 
 - **A decision has no deadline.** go-modbus sets none for its handler, and so none for `OnWrite` and `OnRead`. One that does not return holds its connection, or a goroutine all clients share: one of 16 on `udp://` and `rtuoverudp://`, the only one on `rtu://` and `ascii://`. `MaxPendingDecisions` leaves datagram servers some; on a serial line a decision that blocks stops the device.
 - **An abandoned decision is counted twice.** After a `Serve` that ended with one running, it counts in `Server.PendingDecisions` and in the `AbandonedCallbacks` of the go-modbus server, which `Serve` does not expose. No goroutine but the callback's own is left.

@@ -1,5 +1,18 @@
 # go-sunspec Releases
 
+## v0.21.2
+
+**Date:** 2027-01-02
+**Previous release:** v0.21.1
+
+Patch release: a dependency move only. The API is unchanged. Nothing changes on the wire.
+
+### Changed
+
+- Built on go-modbus v1.35.4 (was v1.35.2) (go-modbus RELEASE.md, v1.35.3..v1.35.4). This reaches `Serve` with an `rtu://` URL: on a loaded host the server could drop a valid request whose end is the silence of the line (Return Query Data, FC08 sub-function 00 00, and function codes go-modbus does not know), and no longer does. The register reads and writes that SunSpec uses were not affected.
+
+---
+
 ## v0.21.1
 
 **Date:** 2027-01-01
